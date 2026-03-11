@@ -1,0 +1,184 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+// SQLite doesn't support native enums; we use String with validation in app code.
+// Role: "ADMIN" | "MENTOR"
+// RiskLevel: "LOW" | "MEDIUM" | "HIGH"
+// SelectedOption: "A" | "B" | "C" | "D"
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  username     String   @unique  // Faculty ID for mentors, 'admin' for admin
+  passwordHash String
+  role         String   // "ADMIN" | "MENTOR"
+  createdAt    DateTime @default(now())
+
+  faculty      Faculty?
+
+  @@map("users")
+}
+
+// ─── Faculty ──────────────────────────────────────────────────────────────────
+
+model Faculty {
+  id            Int     @id @default(autoincrement())
+  userId        Int     @unique
+  facultyId     String? @unique  // Employee / Faculty ID (optional)
+  department    String
+  priorityOrder Int     @default(0)
+
+  user          User                  @relation(fields: [userId], references: [id])
+  allocations   MentorMenteeMapping[]
+  responses     Response[]
+  notes         MentorNote[]
+  summaries     ReviewSummary[]
+
+  @@map("faculty")
+}
+
+
+// ─── Students ─────────────────────────────────────────────────────────────────
+
+model Student {
+  id          Int    @id @default(autoincrement())
+  name        String
+  rollNumber  String @unique
+  branch      String
+  year        Int
+
+  allocations MentorMenteeMapping[]
+  responses   Response[]
+  notes       MentorNote[]
+  summaries   ReviewSummary[]
+
+  @@index([branch])
+  @@index([year])
+  @@map("students")
+}
+
+// ─── Review Cycle ─────────────────────────────────────────────────────────────
+
+model ReviewCycle {
+  id           Int      @id @default(autoincrement())
+  academicYear String
+  reviewType   String
+  startDate    DateTime
+  endDate      DateTime
+  isLocked     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  allocations  MentorMenteeMapping[]
+  responses    Response[]
+  summaries    ReviewSummary[]
+
+  @@map("review_cycles")
+}
+
+// ─── Mentor-Mentee Mapping ────────────────────────────────────────────────────
+
+model MentorMenteeMapping {
+  id            Int    @id @default(autoincrement())
+  mentorId      Int
+  studentId     Int
+  reviewCycleId Int
+
+  mentor        Faculty     @relation(fields: [mentorId], references: [id])
+  student       Student     @relation(fields: [studentId], references: [id])
+  reviewCycle   ReviewCycle @relation(fields: [reviewCycleId], references: [id])
+
+  @@unique([mentorId, studentId, reviewCycleId])
+  @@index([mentorId])
+  @@index([studentId])
+  @@map("mentor_mentee_mappings")
+}
+
+// ─── Questions ────────────────────────────────────────────────────────────────
+
+model Question {
+  id           Int    @id @default(autoincrement())
+  questionText String
+  optionA      String
+  optionB      String
+  optionC      String
+  optionD      String
+  category     String @default("general") // attendance | backlog | emotional | general
+
+  responses    Response[]
+
+  @@map("questions")
+}
+
+// ─── Responses ────────────────────────────────────────────────────────────────
+
+model Response {
+  id             Int      @id @default(autoincrement())
+  mentorId       Int
+  studentId      Int
+  questionId     Int
+  selectedOption String   // "A" | "B" | "C" | "D"
+  comment        String?
+  reviewCycleId  Int
+  submittedAt    DateTime @default(now())
+
+  mentor      Faculty     @relation(fields: [mentorId], references: [id])
+  student     Student     @relation(fields: [studentId], references: [id])
+  question    Question    @relation(fields: [questionId], references: [id])
+  reviewCycle ReviewCycle @relation(fields: [reviewCycleId], references: [id])
+
+  @@unique([mentorId, studentId, questionId, reviewCycleId])
+  @@index([mentorId])
+  @@index([reviewCycleId])
+  @@map("responses")
+}
+
+// ─── Mentor Notes ─────────────────────────────────────────────────────────────
+
+model MentorNote {
+  id        Int      @id @default(autoincrement())
+  mentorId  Int
+  studentId Int
+  noteText  String
+  updatedAt DateTime @updatedAt
+
+  mentor    Faculty @relation(fields: [mentorId], references: [id])
+  student   Student @relation(fields: [studentId], references: [id])
+
+  @@unique([mentorId, studentId])
+  @@map("mentor_notes")
+}
+
+// ─── Review Summary ───────────────────────────────────────────────────────────
+
+model ReviewSummary {
+  id            Int      @id @default(autoincrement())
+  mentorId      Int
+  studentId     Int
+  reviewCycleId Int
+  summaryText   String
+  aiSuggestions String?
+  riskLevel     String   @default("LOW") // "LOW" | "MEDIUM" | "HIGH"
+  generatedAt   DateTime @default(now())
+
+  mentor      Faculty     @relation(fields: [mentorId], references: [id])
+  student     Student     @relation(fields: [studentId], references: [id])
+  reviewCycle ReviewCycle @relation(fields: [reviewCycleId], references: [id])
+
+  @@unique([mentorId, studentId, reviewCycleId])
+  @@index([mentorId])
+  @@index([riskLevel])
+  @@map("review_summaries")
+}
